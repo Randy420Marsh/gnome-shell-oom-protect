@@ -4,7 +4,7 @@ Keeps Ubuntu's memory guard, `systemd-oomd`, from closing your **GNOME desktop**
 
 The guard stays on and can still end the programs that cause the problem. It just may not choose the desktop any more.
 
-It also repairs GNOME's **"Application Stopped – Device memory is nearly full"** message: it appears once instead of several times, and it moves to the notification list by itself instead of staying on top of your windows until you close it.
+It also repairs GNOME's **"Application Stopped – Device memory is nearly full"** message: it **names the program**, appears once instead of several times, and moves to the notification list by itself instead of staying on top of your windows until you close it.
 
 There is no `sudo`, no extra background program and no change to system files. Everything is in your home folder.
 
@@ -43,7 +43,7 @@ The protection takes effect immediately, the message fix after the next login. B
 OK   protected: org.gnome.Shell@ubuntu.service
 OK   protected: gnome-session-manager@ubuntu.service
 OK   protected: dbus.service
-OK   the "Application Stopped" message comes once and is kept in the notification list
+OK   the "Application Stopped" message names the program, comes once and stays in the list
 OK   systemd-oomd is running: it can still end other programs before the computer hangs
 ```
 
@@ -78,15 +78,38 @@ The setting is `ManagedOOMPreference=omit`, see [systemd.resource-control](https
 
 ## The "Application Stopped" message
 
-The message comes from `gsd-housekeeping`, a part of GNOME Settings Daemon. Its code ([`gsd-systemd-notify.c`](https://gitlab.gnome.org/GNOME/gnome-settings-daemon/-/blob/50.0/plugins/housekeeping/gsd-systemd-notify.c)) makes the message annoying and easy to lose:
+The message comes from `gsd-housekeeping`, a part of GNOME Settings Daemon. Its code ([`gsd-systemd-notify.c`](https://gitlab.gnome.org/GNOME/gnome-settings-daemon/-/blob/50.0/plugins/housekeeping/gsd-systemd-notify.c)) makes the message annoying, easy to lose, and not very helpful:
 
 | In GNOME | Effect | With this fix |
 |---|---|---|
-| Sent on every status change of the stopped program | The same message comes two or three times | Repeats within 10 seconds are skipped |
+| Only knows programs started from an app icon | Everything else is "An application" | Names the program, its memory use, the reason and the command |
+| Sent on every status change of the stopped program | The same message comes two or three times | One message per program (repeats within 10 seconds are skipped) |
 | Marked as "critical" | Stays on top of your windows until you close it. It is in the notification list only until then, because closing deletes it. | Shown for a few seconds, then stays in the list |
 | Marked as "transient" | Deleted as soon as it leaves the screen, so it could not move to the list by itself | Not marked |
 
-[`message.c`](message.c) is a small library that is loaded into `gsd-housekeeping` only. The low disk space warning comes from the same program and is marked in the same way, so it changes too. In full screen, both go straight to the list without appearing on top.
+For example, instead of "An application was using a lot of memory and was forced to stop":
+
+> **launch.sh Stopped**
+> Used up to 56.6 GB of memory and 22.4 GB of swap. The computer was running out of memory.
+> Command: /home/me/launch.sh --lan
+
+The reason tells you what to do next: "The computer was running out of memory", "It reached its own memory limit" (from `MemoryMax`), or "It reached the memory limit of its group".
+
+[`message.c`](message.c) is a small library that is loaded into `gsd-housekeeping` only. [`describe.py`](describe.py) writes the text from the system log. You can also ask it about an earlier case that is still in the log:
+
+```bash
+journalctl --user | grep oom-kill          # shows the names of the units
+python3 describe.py NAME-OF-THE-UNIT
+```
+
+Good to know:
+
+- In a terminal tab, `systemd-oomd` ends everything in the tab, and the log does not say which program used the memory. If you started a plain shell, the message can then only say "Terminal Tab Stopped".
+- The details are in English. If the log has no information, you see GNOME's own text.
+- Values after words like `key`, `token` and `password` in the command are hidden, but other private parts of a command can be visible.
+- The exact reason comes from the kernel log, which your user must be allowed to read (group `adm` or `systemd-journal`).
+
+ The low disk space warning comes from the same program and is marked in the same way, so it changes too. In full screen, both go straight to the list without appearing on top.
 
 As with every GNOME notification, closing the message with the X also removes it from the list.
 
@@ -138,9 +161,10 @@ GNOME will tell you that applications were stopped. Those are the two test progr
 
 It does not test a computer that is really out of memory, because that would put your open work at risk.
 
-The message fix has its own test. It uses the real `gsd-housekeeping` on a private message bus, so nothing appears on your screen (needs `python3-gi`):
+The message fix has its own tests. The second one uses the real `gsd-housekeeping` on a private message bus, so nothing appears on your screen (needs `python3-gi`):
 
 ```bash
+python3 test/test_describe.py
 dbus-run-session -- python3 test/message.py ~/.local/lib/gnome-shell-oom-protect/message.so
 ```
 

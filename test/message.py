@@ -1,6 +1,7 @@
-"""Tests message.so with the real gsd-housekeeping, on a private message bus: dbus-run-session -- python3 test/message.py [MESSAGE.SO]
+"""Tests message.so with the real gsd-housekeeping, on a private message bus: dbus-run-session -- python3 test/message.py [MESSAGE.SO [UNIT]]
 
 Plays both systemd ("this program was stopped") and the desktop that receives the messages. Nothing appears on your screen.
+UNIT is a stopped program that is still in the log; its message is shown as well. describe.py must be next to MESSAGE.SO.
 """
 import os
 import subprocess
@@ -35,10 +36,12 @@ def called(connection, sender, path, interface, method, parameters, invocation):
         invocation.return_value(None)
         GLib.timeout_add(1000, lambda: stopped("first_2eservice"))
         GLib.timeout_add(3000, lambda: stopped("vte_2dspawn_2dtest_2eservice"))     # another text: must be shown
-        GLib.timeout_add(5000, loop.quit)
+        if len(sys.argv) > 2:
+            GLib.timeout_add(5000, lambda: stopped("".join(c if c.isalnum() and c.isascii() else f"_{ord(c):02x}" for c in sys.argv[2])))
+        GLib.timeout_add(7000, loop.quit)
     elif method == "Notify":
         hints = parameters[6]
-        messages.append((parameters[3], "not kept" if hints.get("transient") else "kept", ("low", "normal", "critical")[hints.get("urgency", 1)]))
+        messages.append((parameters[3], parameters[4], "not kept" if hints.get("transient") else "kept", ("low", "normal", "critical")[hints.get("urgency", 1)]))
         invocation.return_value(GLib.Variant("(u)", (len(messages),)))
     elif method == "GetCapabilities":
         invocation.return_value(GLib.Variant("(as)", (["body", "actions", "persistence"],)))
@@ -68,6 +71,7 @@ print("with" if library else "without", "message.so:")
 for message in messages:
     print("  ", *message, sep=" | ")
 if library:
-    good = messages == [(title, "kept", "normal") for title in ("Application Stopped", "Virtual Terminal Stopped")]
-    print("PASS each message once, and kept in the list" if good else "FAIL")
+    expected = ["Application Stopped", "Virtual Terminal Stopped"]      # not in the log: GNOME's own text
+    good = [m[0] for m in messages[:2]] == expected and len(messages) == len(sys.argv) and all(m[2:] == ("kept", "normal") for m in messages)
+    print("PASS each message once, and it stays in the list" if good else "FAIL")
     sys.exit(not good)

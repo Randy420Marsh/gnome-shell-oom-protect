@@ -29,7 +29,7 @@ check() {
     running | grep -q '^org.gnome.Shell@' || { echo "NO   GNOME Shell does not run as a systemd service here"; ok=0; }
     if [ -e "$config/$sender.d/message.conf" ]; then
         if grep -qs "$lib/message.so" "/proc/$(systemctl --user show $sender -p MainPID --value)/maps"; then
-            echo "OK   the \"Application Stopped\" message comes once and is kept in the notification list"
+            echo "OK   the \"Application Stopped\" message names the program, comes once and stays in the list"
         else
             echo "NOTE the message fix is installed and starts working after the next login"
         fi
@@ -62,7 +62,7 @@ install)
     done
     # Built in a new file first: the old one may be in use.
     if command -v gcc >/dev/null && mkdir -p "$lib" "$config/$sender.d" &&
-        gcc -O2 -Wall -shared -fPIC "$here/message.c" -o "$lib/message.so.new" -ldl && mv "$lib/message.so.new" "$lib/message.so"; then
+        gcc -O2 -Wall -shared -fPIC "$here/message.c" -o "$lib/message.so.new" -ldl && mv "$lib/message.so.new" "$lib/message.so" && install -m 644 "$here/describe.py" "$lib/describe.py"; then
         printf '# gnome-shell-oom-protect: see message.c\n[Service]\nEnvironment=LD_PRELOAD=%s\n' "$lib/message.so" > "$config/$sender.d/message.conf"
     else
         echo "NOTE gcc is missing or failed: installing without the message fix (Ubuntu/Debian: sudo apt install gcc libc6-dev)"
@@ -77,7 +77,7 @@ remove)
         if grep -qs gnome-shell-oom-protect "$config/$u.d/$file"; then rm "${config:?}/${u:?}.d/${file:?}"; fi
         rmdir "$config/$u.d" 2>/dev/null
     done
-    rm -f "${config:?}/$sender.d/message.conf" "${lib:?}/message.so" "${lib:?}/message.so.new"
+    rm -f "${config:?}/$sender.d/message.conf" "${lib:?}/message.so" "${lib:?}/message.so.new" "${lib:?}/describe.py"
     rmdir "$config/$sender.d" "$lib" 2>/dev/null
     systemctl --user daemon-reload
     echo "Removed: systemd-oomd may choose the desktop again." ;;
