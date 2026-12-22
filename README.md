@@ -2,7 +2,11 @@
 
 Keeps Ubuntu's memory guard, `systemd-oomd`, from closing your **GNOME desktop** when another program fills the memory.
 
-The guard stays on and can still end the programs that cause the problem. It just may not choose the desktop any more. There is no `sudo`, no background program and no change to system files: it is one setting in three small files in your home folder.
+The guard stays on and can still end the programs that cause the problem. It just may not choose the desktop any more.
+
+It also repairs GNOME's **"Application Stopped – Device memory is nearly full"** message: it appears once instead of several times, and you can find it in the notification list afterwards.
+
+There is no `sudo`, no extra background program and no change to system files. Everything is in your home folder.
 
 ## Do you have this problem?
 
@@ -33,21 +37,30 @@ GNOME does lower the risk for the *kernel's* own memory killer (`OOMScoreAdjust=
 ./install.sh
 ```
 
-It takes effect immediately and also survives restarts and updates. The result should look like this:
+The protection takes effect immediately, the message fix after the next login. Both survive restarts and updates. After the next login, `./install.sh check` should look like this:
 
 ```
 OK   protected: org.gnome.Shell@ubuntu.service
 OK   protected: gnome-session-manager@ubuntu.service
 OK   protected: dbus.service
+OK   the "Application Stopped" message comes once and is kept in the notification list
 OK   systemd-oomd is running: it can still end other programs before the computer hangs
 ```
 
 | Command | |
 |---|---|
 | `./install.sh check` | Only checks, changes nothing |
-| `./install.sh remove` | Removes the protection |
+| `./install.sh remove` | Removes everything |
 
-You need Python 3 and a GNOME session that is started by systemd, which is normal on current distributions.
+The message fix needs a compiler (`sudo apt install gcc libc6-dev`). Without one, only the protection is installed.
+
+If you do not want to log in again for the message fix, restart the small GNOME service that sends the message. systemd starts it again by itself:
+
+```bash
+systemctl --user kill --signal=KILL org.gnome.SettingsDaemon.Housekeeping.service
+```
+
+You also need Python 3 and a GNOME session that is started by systemd, which is normal on current distributions.
 
 ## What it does
 
@@ -62,6 +75,20 @@ It puts [`oom-protect.conf`](oom-protect.conf) in `~/.config/systemd/user/` for 
 The setting is `ManagedOOMPreference=omit`, see [systemd.resource-control](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html#ManagedOOMPreference=none%7Cavoid%7Comit).
 
 **The limit of this:** programs inside `dbus.service` are protected too. If one of them is what fills the memory, `systemd-oomd` cannot stop it, and the kernel has to.
+
+## The "Application Stopped" message
+
+The message comes from `gsd-housekeeping`, a part of GNOME Settings Daemon. Its code ([`gsd-systemd-notify.c`](https://gitlab.gnome.org/GNOME/gnome-settings-daemon/-/blob/50.0/plugins/housekeeping/gsd-systemd-notify.c)) has three effects that make the message easy to miss and annoying:
+
+| In GNOME | Effect | With this fix |
+|---|---|---|
+| Sent on every status change of the stopped program | The same message comes two or three times | Repeats within 10 seconds are skipped |
+| Marked as "transient" | Never kept in the notification list | Kept |
+| Marked as "critical" | Stays on the screen until you close it, and closing deletes it | Shown for a few seconds, then moves to the list |
+
+[`message.c`](message.c) is a small library that is loaded into `gsd-housekeeping` only. The low disk space warning comes from the same program and is now kept in the list as well. In full screen, both go straight to the list without appearing on top.
+
+As with every GNOME notification, closing the message with the X also removes it from the list.
 
 ## Recommended memory settings
 
@@ -87,6 +114,7 @@ On X11 you could restart GNOME Shell with `Alt+F2`, `r`, or with a shortcut that
 | Kernel | 7.0.0-48-generic |
 | **systemd and systemd-oomd** | **259.9** (`259.9-0ubuntu0.1`) |
 | GNOME Shell | 50.1 (`50.1-0ubuntu1.5`), Wayland |
+| GNOME Settings Daemon | 50.0 (`50.0-1ubuntu1`) |
 | Memory | 60 GB usable, 64 GB swap file |
 
 The original problem happened on Ubuntu 24.04 with GNOME 46 on X11. The protection itself has only been tested on the system in the table. The setting exists since systemd 248.
@@ -106,7 +134,15 @@ PASS the unprotected desktop is ended
 PASS the protected desktop stays, the other program is ended
 ```
 
+GNOME will tell you that applications were stopped. Those are the two test programs.
+
 It does not test a computer that is really out of memory, because that would put your open work at risk.
+
+The message fix has its own test. It uses the real `gsd-housekeeping` on a private message bus, so nothing appears on your screen (needs `python3-gi`):
+
+```bash
+dbus-run-session -- python3 test/message.py ~/.local/lib/gnome-shell-oom-protect/message.so
+```
 
 ## License
 

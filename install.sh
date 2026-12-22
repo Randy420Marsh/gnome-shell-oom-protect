@@ -8,6 +8,7 @@ config="${HOME:?}/.config/systemd/user"
 # If one of these is killed, the session ends. "@" units are templates: this covers @ubuntu, @gnome, @wayland and @x11.
 units="org.gnome.Shell@.service gnome-session-manager@.service dbus.service"
 file=oom-protect.conf
+lib="$HOME/.local/lib/gnome-shell-oom-protect"; sender=org.gnome.SettingsDaemon.Housekeeping.service      # sends the "Application Stopped" message
 
 die() { echo "$*" >&2; exit 1; }
 running() {     # the running units that belong to the names above
@@ -26,6 +27,15 @@ check() {
         if marked "$u"; then echo "OK   protected: $u"; else echo "NO   not protected: $u"; ok=0; fi
     done
     running | grep -q '^org.gnome.Shell@' || { echo "NO   GNOME Shell does not run as a systemd service here"; ok=0; }
+    if [ -e "$config/$sender.d/message.conf" ]; then
+        if grep -qs "$lib/message.so" "/proc/$(systemctl --user show $sender -p MainPID --value)/maps"; then
+            echo "OK   the \"Application Stopped\" message comes once and is kept in the notification list"
+        else
+            echo "NOTE the message fix is installed and starts working after the next login"
+        fi
+    else
+        echo "NOTE the message fix is not installed"
+    fi
     if systemctl is-active -q systemd-oomd; then
         echo "OK   systemd-oomd is running: it can still end other programs before the computer hangs"
     else
@@ -50,6 +60,13 @@ install)
     for u in $units; do
         mkdir -p "$config/$u.d" && install -m 644 "$here/$file" "$config/$u.d/$file" || exit 1
     done
+    # Built in a new file first: the old one may be in use.
+    if command -v gcc >/dev/null && mkdir -p "$lib" "$config/$sender.d" &&
+        gcc -O2 -Wall -shared -fPIC "$here/message.c" -o "$lib/message.so.new" -ldl && mv "$lib/message.so.new" "$lib/message.so"; then
+        printf '# gnome-shell-oom-protect: see message.c\n[Service]\nEnvironment=LD_PRELOAD=%s\n' "$lib/message.so" > "$config/$sender.d/message.conf"
+    else
+        echo "NOTE gcc is missing or failed: installing without the message fix (Ubuntu/Debian: sudo apt install gcc libc6-dev)"
+    fi
     systemctl --user daemon-reload || exit 1
     # Normally active at once; if not, set it for the running session as well.
     for u in $(running); do marked "$u" || systemctl --user set-property --runtime "$u" ManagedOOMPreference=omit; done
@@ -60,6 +77,8 @@ remove)
         if grep -qs gnome-shell-oom-protect "$config/$u.d/$file"; then rm "${config:?}/${u:?}.d/${file:?}"; fi
         rmdir "$config/$u.d" 2>/dev/null
     done
+    rm -f "${config:?}/$sender.d/message.conf" "${lib:?}/message.so" "${lib:?}/message.so.new"
+    rmdir "$config/$sender.d" "$lib" 2>/dev/null
     systemctl --user daemon-reload
     echo "Removed: systemd-oomd may choose the desktop again." ;;
 *) sed -n 2,5p "$0"; exit 2 ;;
