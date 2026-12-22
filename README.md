@@ -4,7 +4,7 @@ Keeps Ubuntu's memory guard, `systemd-oomd`, from closing your **GNOME desktop**
 
 The guard stays on and can still end the programs that cause the problem. It just may not choose the desktop any more.
 
-It also repairs GNOME's **"Application Stopped – Device memory is nearly full"** message: it appears once instead of several times, and you can find it in the notification list afterwards.
+It also repairs GNOME's **"Application Stopped – Device memory is nearly full"** message: it appears once instead of several times, and it moves to the notification list by itself instead of staying on top of your windows until you close it.
 
 There is no `sudo`, no extra background program and no change to system files. Everything is in your home folder.
 
@@ -78,15 +78,15 @@ The setting is `ManagedOOMPreference=omit`, see [systemd.resource-control](https
 
 ## The "Application Stopped" message
 
-The message comes from `gsd-housekeeping`, a part of GNOME Settings Daemon. Its code ([`gsd-systemd-notify.c`](https://gitlab.gnome.org/GNOME/gnome-settings-daemon/-/blob/50.0/plugins/housekeeping/gsd-systemd-notify.c)) has three effects that make the message easy to miss and annoying:
+The message comes from `gsd-housekeeping`, a part of GNOME Settings Daemon. Its code ([`gsd-systemd-notify.c`](https://gitlab.gnome.org/GNOME/gnome-settings-daemon/-/blob/50.0/plugins/housekeeping/gsd-systemd-notify.c)) makes the message annoying and easy to lose:
 
 | In GNOME | Effect | With this fix |
 |---|---|---|
 | Sent on every status change of the stopped program | The same message comes two or three times | Repeats within 10 seconds are skipped |
-| Marked as "transient" | Never kept in the notification list | Kept |
-| Marked as "critical" | Stays on the screen until you close it, and closing deletes it | Shown for a few seconds, then moves to the list |
+| Marked as "critical" | Stays on top of your windows until you close it. It is in the notification list only until then, because closing deletes it. | Shown for a few seconds, then stays in the list |
+| Marked as "transient" | Deleted as soon as it leaves the screen, so it could not move to the list by itself | Not marked |
 
-[`message.c`](message.c) is a small library that is loaded into `gsd-housekeeping` only. The low disk space warning comes from the same program and is now kept in the list as well. In full screen, both go straight to the list without appearing on top.
+[`message.c`](message.c) is a small library that is loaded into `gsd-housekeeping` only. The low disk space warning comes from the same program and is marked in the same way, so it changes too. In full screen, both go straight to the list without appearing on top.
 
 As with every GNOME notification, closing the message with the X also removes it from the list.
 

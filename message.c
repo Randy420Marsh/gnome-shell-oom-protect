@@ -1,7 +1,7 @@
 /* Fixes the "Application Stopped - Device memory is nearly full" message of GNOME (gsd-housekeeping).
  *
- * gsd-housekeeping marks its messages as "transient" (not kept in the notification list) and "critical" (stays on the screen until it
- * is closed, which deletes it), and it sends the same message again for every status change of the stopped program.
+ * gsd-housekeeping marks its messages as "transient" (deleted as soon as they leave the screen) and "critical" (on the screen until
+ * they are closed, which also deletes them from the notification list), and it sends the same message again for every status change of the stopped program.
  * This library is loaded into gsd-housekeeping only. It leaves out "transient", turns "critical" into "normal" (a few seconds on the
  * screen, then in the list), and skips a message with the same text as the one before if that was less than 10 seconds ago.
  *
