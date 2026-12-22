@@ -93,7 +93,7 @@ For example, instead of "An application was using a lot of memory and was forced
 > Used up to 56.6 GB of memory and 22.4 GB of swap. The computer was running out of memory.
 > Command: /home/me/launch.sh --lan
 
-The reason tells you what to do next: "The computer was running out of memory", "It reached its own memory limit" (from `MemoryMax`), or "It reached the memory limit of its group".
+The reason tells you what to do next: "The computer was running out of memory", "It reached its own memory limit" (from `MemoryMax`), or the group it belongs to reached its limit or was running out of memory. In that case the message names the group, and the rest of the computer may have had enough memory.
 
 [`message.c`](message.c) is a small library that is loaded into `gsd-housekeeping` only. [`describe.py`](describe.py) writes the text from the system log. You can also ask it about an earlier case that is still in the log:
 
@@ -107,7 +107,7 @@ Good to know:
 - In a terminal tab, `systemd-oomd` ends everything in the tab, and the log does not say which program used the memory. If you started a plain shell, the message can then only say "Terminal Tab Stopped".
 - The details are in English. If the log has no information, you see GNOME's own text.
 - Values after words like `key`, `token` and `password` in the command are hidden, but other private parts of a command can be visible.
-- The exact reason comes from the kernel log, which your user must be allowed to read (group `adm` or `systemd-journal`).
+- The exact reason comes from the logs of the kernel and of `systemd-oomd`, which your user must be allowed to read (group `adm` or `systemd-journal`).
 
  The low disk space warning comes from the same program and is marked in the same way, so it changes too. In full screen, both go straight to the list without appearing on top.
 
@@ -157,7 +157,7 @@ PASS the unprotected desktop is ended
 PASS the protected desktop stays, the other program is ended
 ```
 
-GNOME will tell you that applications were stopped. Those are the two test programs.
+GNOME will show two messages, "fill.py Stopped". Those are the two test programs.
 
 It does not test a computer that is really out of memory, because that would put your open work at risk.
 

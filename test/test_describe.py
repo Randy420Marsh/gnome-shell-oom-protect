@@ -23,19 +23,32 @@ def kernel(unit, task="python3", group=None):
             f"Killed process 77 ({task}) total-vm:123852kB, anon-rss:30720kB, file-rss:6888kB"]
 
 
+def oomd(unit, group):
+    return (f"Killed /user.slice/app.slice/{unit} due to memory pressure for /user.slice/{group} being 63.83% > 50.00% for > 20s "
+            "with reclaim activity")
+
+
 class Describe(unittest.TestCase):
     def test_terminal_tab_with_a_script_and_the_guard(self):
         unit = "ptyxis-spawn-38f50bab.scope"
-        title, text = describe(unit, log(unit, "[systemd-run] /home/me/launch.sh --lan", 60815052800, 24003588096, True), [])
+        title, text = describe(unit, log(unit, "[systemd-run] /home/me/launch.sh --lan", 60815052800, 24003588096, True), [], guard_log=[oomd(unit, "user@1000.service")])
         self.assertEqual(title, "launch.sh Stopped")
         self.assertEqual(text, "Used up to 56.6 GB of memory and 22.4 GB of swap. The computer was running out of memory.\n"
                                "Command: /home/me/launch.sh --lan")
+
+    def test_group_that_the_guard_found_short(self):
+        def reason(*guard_log):
+            return describe("a.service", log("a.service", "/opt/a", 2**30, guard=True), [], guard_log=guard_log)[1]
+        self.assertIn("Its group (work.slice) was running out of memory.", reason(oomd("b.service", "x.slice"), oomd("a.service", "work.slice")))
+        self.assertIn("The computer was running out", reason(
+            "Killed /user.slice/a.service due to memory used (1) / total (2) and swap used (3) / total (4) being more than 90.00%"))
+        self.assertIn("The memory guard (systemd-oomd) stopped it.", reason(oomd("b.service", "work.slice")))
 
     def test_terminal_tab_with_only_a_shell(self):
         unit = "ptyxis-spawn-1.scope"
         title, text = describe(unit, log(unit, "[systemd-run] /usr/bin/bash"), kernel(unit))
         self.assertEqual(title, "Terminal Tab Stopped")
-        self.assertIn("Used up to 30 MB of memory. The computer ran out of memory.\nProcess: python3", text)
+        self.assertIn("Used up to 30 MB of memory. The computer ran out of memory.\nProcess: python3.\nCommand:", text)
 
     def test_own_limit_and_limit_of_the_group(self):
         unit = "run-p1-i2.service"

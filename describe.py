@@ -45,8 +45,9 @@ def has_app(unit):
     return bool(name) and any(os.path.exists(f"{folder}/applications/{name}.desktop") for folder in folders)
 
 
-def describe(unit, entries, kernel, gnome_title=""):
-    """entries: what systemd logged about the unit, newest first. kernel: kernel messages from the same time."""
+def describe(unit, entries, kernel, gnome_title="", guard_log=()):
+    """entries: what systemd logged about the unit, newest first. kernel, guard_log: messages of the kernel and of systemd-oomd from
+    the same time."""
     command = memory = swap = None
     guard = False
     for entry in entries:
@@ -70,6 +71,12 @@ def describe(unit, entries, kernel, gnome_title=""):
                 if used:
                     memory = memory or int(used[1]) * 1024
 
+    short = None                # the group that was short of memory, according to systemd-oomd
+    for line in guard_log:
+        reason = re.match(r"Killed (\S+) due to memory (?:pressure for (\S+) being|used)", line)
+        if reason and reason[1].rpartition("/")[2] == unit:
+            short = (reason[2] or "").rpartition("/")[2] or "-.slice"
+
     # A command starts with a path. Anything else is a description such as "Application launched by gnome-shell".
     is_command = bool(command) and command.startswith("/")
     terminal = re.match(r"(vte|ptyxis)-spawn-", unit)
@@ -85,8 +92,12 @@ def describe(unit, entries, kernel, gnome_title=""):
     text = []
     if memory:
         text.append(f"Used up to {size(memory)} of memory" + (f" and {size(swap)} of swap." if swap and swap >= 2**20 else "."))
-    if guard:
+    if guard and short is None:
+        text.append("The memory guard (systemd-oomd) stopped it.")
+    elif guard and re.fullmatch(r"-\.slice|user(-\d+)?\.slice|user@\d+\.service", short):     # everything, or the whole session
         text.append("The computer was running out of memory.")
+    elif guard:
+        text.append(f"Its group ({short}) was running out of memory.")
     elif group == unit:
         text.append("It reached its own memory limit.")
     elif group:
@@ -95,7 +106,7 @@ def describe(unit, entries, kernel, gnome_title=""):
         text.append("The computer ran out of memory.")
     lines = [" ".join(text)] if text else []
     if process and process not in title:
-        lines.append(f"Process: {process}")
+        lines.append(f"Process: {process}.")        # GNOME shows all lines as one paragraph
     if is_command:
         command = re.sub(r"(?i)((?:key|token|password|passwd|secret)\w*[=\s]+)\S+", r"\1***", command)
         lines.append("Command: " + (command if len(command) <= 200 else command[:200] + "…"))
@@ -113,9 +124,10 @@ def main():
     if stopped is None:
         return
     second = int(stopped["__REALTIME_TIMESTAMP"]) // 10**6
-    # Reading kernel messages needs the group "adm" or "systemd-journal". Without it, this part is just empty.
-    kernel = journal("-k", "-o", "cat", "--since", f"@{second - 30}", "--until", f"@{second + 5}")
-    title, text = describe(unit, entries, kernel, " ".join(sys.argv[2:]))
+    # Reading these two needs the group "adm" or "systemd-journal". Without it, they are just empty.
+    then = ("-o", "cat", "--since", f"@{second - 30}", "--until", f"@{second + 5}")
+    kernel, guard_log = journal("-k", *then), journal("-u", "systemd-oomd", *then)
+    title, text = describe(unit, entries, kernel, " ".join(sys.argv[2:]), guard_log)
     print(title, text, sep="\n", end="")
 
 
